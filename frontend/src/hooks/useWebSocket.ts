@@ -5,12 +5,14 @@
 
 'use client';
 
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+type WebSocketStatus = 'connecting' | 'open' | 'closed' | 'error';
 
 interface UseWebSocketOptions {
   url: string;
   onMessage: (data: unknown) => void;
-  onStatusChange?: (status: 'connecting' | 'open' | 'closed' | 'error') => void;
+  onStatusChange?: (status: WebSocketStatus) => void;
   heartbeatIntervalMs?: number;
   maxReconnectDelayMs?: number;
   enabled?: boolean;
@@ -20,20 +22,21 @@ export function useWebSocket({
   url,
   onMessage,
   onStatusChange,
-  heartbeatIntervalMs = 30000,
-  maxReconnectDelayMs = 30000,
+  heartbeatIntervalMs = 30_000,
+  maxReconnectDelayMs = 30_000,
   enabled = true,
 }: UseWebSocketOptions) {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttempt = useRef(0);
-  const heartbeatTimer = useRef<NodeJS.Timeout | undefined>(undefined);
-  const reconnectTimer = useRef<NodeJS.Timeout | undefined>(undefined);
-  const [status, setStatus] = useState<'connecting' | 'open' | 'closed' | 'error'>('closed');
+  const heartbeatTimer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const connectRef = useRef<() => void>(() => undefined);
+  const [status, setStatus] = useState<WebSocketStatus>('closed');
 
   const updateStatus = useCallback(
-    (s: typeof status) => {
-      setStatus(s);
-      onStatusChange?.(s);
+    (nextStatus: WebSocketStatus) => {
+      setStatus(nextStatus);
+      onStatusChange?.(nextStatus);
     },
     [onStatusChange]
   );
@@ -51,67 +54,58 @@ export function useWebSocket({
 
   const connect = useCallback(() => {
     if (!enabled) return;
+
     disconnect();
     updateStatus('connecting');
 
     try {
-      const ws = new WebSocket(url);
-      wsRef.current = ws;
+      const websocket = new WebSocket(url);
+      wsRef.current = websocket;
 
-      ws.onopen = () => {
+      websocket.onopen = () => {
         reconnectAttempt.current = 0;
         updateStatus('open');
-
-        // Start heartbeat
         heartbeatTimer.current = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ping' }));
-          }
+          if (websocket.readyState === WebSocket.OPEN) websocket.send('ping');
         }, heartbeatIntervalMs);
       };
 
-      ws.onmessage = (event) => {
+      websocket.onmessage = (event) => {
         try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'pong') return; // Heartbeat response
-          onMessage(data);
+          onMessage(JSON.parse(event.data) as unknown);
         } catch {
           onMessage(event.data);
         }
       };
 
-      ws.onerror = () => updateStatus('error');
-
-      ws.onclose = () => {
+      websocket.onerror = () => updateStatus('error');
+      websocket.onclose = () => {
         clearInterval(heartbeatTimer.current);
         updateStatus('closed');
-
-        // Exponential backoff reconnect
-        const delay = Math.min(
-          1000 * Math.pow(2, reconnectAttempt.current),
-          maxReconnectDelayMs
-        );
-        reconnectAttempt.current++;
-
-        reconnectTimer.current = setTimeout(connect, delay);
+        const delay = Math.min(1_000 * 2 ** reconnectAttempt.current, maxReconnectDelayMs);
+        reconnectAttempt.current += 1;
+        reconnectTimer.current = setTimeout(() => connectRef.current(), delay);
       };
     } catch {
       updateStatus('error');
     }
-  }, [url, enabled, onMessage, disconnect, updateStatus, heartbeatIntervalMs, maxReconnectDelayMs]);
+  }, [disconnect, enabled, heartbeatIntervalMs, maxReconnectDelayMs, onMessage, updateStatus, url]);
 
   useEffect(() => {
-    if (enabled) connect();
+    connectRef.current = connect;
+  }, [connect]);
 
-    // Listen for panic event to immediately close
+  useEffect(() => {
+    const startTimer = enabled ? setTimeout(connect, 0) : undefined;
     const handlePanic = () => disconnect();
     window.addEventListener('argus:panic', handlePanic);
 
     return () => {
+      clearTimeout(startTimer);
       disconnect();
       window.removeEventListener('argus:panic', handlePanic);
     };
-  }, [enabled, connect, disconnect]);
+  }, [connect, disconnect, enabled]);
 
   const send = useCallback((data: unknown) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {

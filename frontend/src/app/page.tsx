@@ -4,10 +4,19 @@
 
 'use client';
 
-import React, { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
-import { mockNodes, mockEdges, mockInvestigations, mockWorkers } from '@/lib/mock-data';
+import { api } from '@/lib/api';
+
+function statusClass(status: string): string {
+  if (status === 'DONE' || status === 'COMPLETED') return 'badge-success';
+  if (status === 'RUNNING' || status === 'COLLECTING' || status === 'CORRELATING') {
+    return 'badge-info badge-pulse';
+  }
+  if (status === 'PENDING') return 'badge-warning';
+  return 'badge-danger';
+}
 
 export default function Dashboard() {
   const {
@@ -17,23 +26,43 @@ export default function Dashboard() {
     workers,
     setGraph,
     setInvestigations,
-    setWorkers
+    setWorkers,
   } = useAppStore();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Populate store with initial mock data if empty
   useEffect(() => {
-    if (nodes.length === 0) setGraph(mockNodes, mockEdges);
-    if (investigations.length === 0) setInvestigations(mockInvestigations);
-    if (workers.length === 0) setWorkers(mockWorkers);
-  }, [nodes, investigations, workers, setGraph, setInvestigations, setWorkers]);
+    let active = true;
 
-  const activeInvestigations = investigations.filter((i) => i.status === 'RUNNING' || i.status === 'PENDING').length;
-  const onlineWorkers = workers.filter((w) => w.status !== 'offline').length;
+    Promise.all([api.getGraph(), api.getInvestigations(), api.getWorkers()])
+      .then(([graph, nextInvestigations, nextWorkers]) => {
+        if (!active) return;
+        setGraph(graph.nodes, graph.edges);
+        setInvestigations(nextInvestigations);
+        setWorkers(nextWorkers);
+        setLoadError(null);
+      })
+      .catch(() => {
+        if (active) setLoadError('Le backend est indisponible. Aucune donnée simulée n’est affichée.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [setGraph, setInvestigations, setWorkers]);
+
+  const activeInvestigations = investigations.filter((investigation) =>
+    ['RUNNING', 'COLLECTING', 'CORRELATING', 'PENDING'].includes(investigation.status)
+  ).length;
+  const onlineWorkers = workers.filter((worker) => worker.status !== 'offline').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }} className="animate-in">
-      
-      {/* Stats Cards */}
+      {loadError && (
+        <div className="card" role="alert" style={{ color: 'var(--accent-danger)' }}>
+          {loadError}
+        </div>
+      )}
+
       <div className="stats-grid">
         <div className="stat-card" data-accent="green">
           <div className="stat-value">{activeInvestigations}</div>
@@ -54,12 +83,11 @@ export default function Dashboard() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 'var(--space-lg)' }}>
-        {/* Left Side: Recent Investigations */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: '320px' }}>
           <div className="card-header">
             <h3 className="card-title">Investigations Récentes</h3>
             <Link href="/investigations" className="btn" style={{ fontSize: '11px', padding: '4px 8px' }}>
-              Voir Tout
+              Voir tout
             </Link>
           </div>
           <div className="table-wrapper">
@@ -74,26 +102,22 @@ export default function Dashboard() {
                 </tr>
               </thead>
               <tbody>
-                {investigations.slice(0, 5).map((inv) => (
-                  <tr key={inv.id}>
+                {investigations.slice(0, 5).map((investigation) => (
+                  <tr key={investigation.id}>
                     <td className="mono" style={{ fontWeight: 600 }}>
-                      <Link href={`/investigations/${inv.id}`}>{inv.target}</Link>
+                      <Link href={`/investigations/${investigation.id}`}>{investigation.target}</Link>
                     </td>
                     <td className="mono" style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                      {inv.target_type}
+                      {investigation.target_type}
                     </td>
                     <td>
-                      <span className={`badge ${
-                        inv.status === 'DONE' ? 'badge-success' :
-                        inv.status === 'RUNNING' ? 'badge-info badge-pulse' :
-                        inv.status === 'PENDING' ? 'badge-warning' : 'badge-danger'
-                      }`}>
-                        <span className="badge-dot" /> {inv.status}
+                      <span className={`badge ${statusClass(investigation.status)}`}>
+                        <span className="badge-dot" /> {investigation.status}
                       </span>
                     </td>
-                    <td className="mono">{inv.result_count}</td>
+                    <td className="mono">{investigation.result_count}</td>
                     <td className="mono" style={{ color: 'var(--text-muted)' }}>
-                      {new Date(inv.created_at).toLocaleDateString()}
+                      {new Date(investigation.created_at).toLocaleDateString()}
                     </td>
                   </tr>
                 ))}
@@ -102,7 +126,6 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Right Side: Workers status */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
           <div className="card-header">
             <h3 className="card-title">Flux de Fusion Celery</h3>
@@ -122,7 +145,6 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
-
     </div>
   );
 }

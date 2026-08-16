@@ -132,7 +132,10 @@ async def create_investigation(request: InvestigationRequest):
     return InvestigationResponse(
         investigation_id=investigation_id,
         status=InvestigationStatus.PENDING,
-        message=f"Investigation lancée sur '{request.target}' (profondeur={request.depth})"
+        message=f"Investigation lancée sur '{request.target}' (profondeur={request.depth})",
+        target=request.target,
+        target_type=request.target_type,
+        depth=request.depth,
     )
 
 
@@ -195,7 +198,10 @@ async def list_investigations():
             status=row["status"],
             result_count=row["result_count"],
             created_at=row["created_at"],
-            message=f"Target: {row['target']}"
+            message=f"Target: {row['target']}",
+            target=row["target"],
+            target_type=row["target_type"],
+            depth=row["depth"],
         ) for row in rows
     ]
 
@@ -210,5 +216,9 @@ async def get_investigation_status(investigation_id: str):
     return InvestigationResponse(
         investigation_id=investigation_id,
         status=row["status"],
-        result_count=row.get("result_count", 0)
+        result_count=row.get("result_count", 0),
+        created_at=row.get("created_at"),
+        target=row.get("target"),
+        target_type=row.get("target_type"),
+        depth=row.get("depth"),
     )

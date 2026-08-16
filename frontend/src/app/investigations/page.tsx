@@ -23,7 +23,7 @@ export default function InvestigationsPage() {
     setLoading(true);
 
     try {
-      const newInv = await api.createInvestigation(target, targetType, depth);
+      const newInv = await api.createInvestigation({ target, targetType, depth });
       addInvestigation(newInv);
       setModalOpen(false);
       setTarget('');
@@ -71,8 +71,8 @@ export default function InvestigationsPage() {
                   <td className="mono">{inv.depth}</td>
                   <td>
                     <span className={`badge ${
-                      inv.status === 'DONE' ? 'badge-success' :
-                      inv.status === 'RUNNING' ? 'badge-info badge-pulse' :
+                      inv.status === 'DONE' || inv.status === 'COMPLETED' ? 'badge-success' :
+                      inv.status === 'RUNNING' || inv.status === 'COLLECTING' || inv.status === 'CORRELATING' ? 'badge-info badge-pulse' :
                       inv.status === 'PENDING' ? 'badge-warning' : 'badge-danger'
                     }`}>
                       <span className="badge-dot" /> {inv.status}
@@ -98,7 +98,7 @@ export default function InvestigationsPage() {
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '4px' }}>
-                  Cible d'investigation
+                  Cible d&apos;investigation
                 </label>
                 <input
                   type="text"

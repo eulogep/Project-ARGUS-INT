@@ -2,45 +2,9 @@
 // Project ARGUS-INT - Mock Data for Frontend Development
 // ==============================================================================
 
-export interface GraphNode {
-  id: string;
-  label: string;
-  type: 'email' | 'username' | 'ip' | 'domain' | 'wallet' | 'person' | 'service' | 'phone';
-  data: Record<string, string | number | boolean>;
-  investigation_id?: string;
-  first_seen?: string;
-  last_seen?: string;
-}
+import type { GraphEdge, GraphNode, Investigation, WorkerInfo } from './contracts';
 
-export interface GraphEdge {
-  source: string;
-  target: string;
-  type: string;
-  confidence: number;
-  data?: Record<string, string | number>;
-  first_seen?: string;
-}
-
-export interface Investigation {
-  id: string;
-  target: string;
-  target_type: string;
-  depth: number;
-  status: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED';
-  created_at: string;
-  completed_at?: string;
-  result_count: number;
-  modules_used: string[];
-}
-
-export interface WorkerInfo {
-  name: string;
-  queue: string;
-  status: 'online' | 'offline' | 'busy';
-  tasks_completed: number;
-  tasks_failed: number;
-  avg_time_ms: number;
-}
+export type { GraphEdge, GraphNode, Investigation, WorkerInfo } from './contracts';
 
 // ── Mock Investigations ─────────────────────────────────────────
 

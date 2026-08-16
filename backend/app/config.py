@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "phynx"
     POSTGRES_USER: str = "phynx"
     POSTGRES_PASSWORD: str = "changeme"
+    DATABASE_URL: Optional[str] = None
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"

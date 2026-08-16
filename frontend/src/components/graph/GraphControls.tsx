@@ -97,7 +97,7 @@ export function GraphControls() {
         boxShadow: 'var(--glow-secondary)'
       }}>
         <h4 style={{ fontSize: '11px', textTransform: 'uppercase', marginBottom: 'var(--space-sm)', color: 'var(--text-secondary)' }}>
-          Filtres D'Affichage
+          Filtres d&apos;affichage
         </h4>
         
         {/* Node type switches */}

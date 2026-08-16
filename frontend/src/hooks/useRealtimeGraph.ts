@@ -1,36 +1,65 @@
 // ==============================================================================
-// Project ARGUS-INT - Real-Time Graph Hook (WebSocket Stream)
+// Project ARGUS-INT - Real-Time Graph Hook
 // ==============================================================================
 
-import { useState, useEffect } from 'react';
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import {
+  asGraphEdgeApi,
+  asGraphNodeApi,
+  isGraphHandshakeMessage,
+  isGraphUpdateMessage,
+  normalizeGraphEdge,
+  normalizeGraphNode,
+  type GraphEdge,
+  type GraphEdgeApi,
+  type GraphNode,
+  type GraphNodeApi,
+} from '@/lib/contracts';
 import { useWebSocket } from './useWebSocket';
 
-interface GraphData {
-  nodes: any[];
-  edges: any[];
+function mergeNodes(current: GraphNode[], incoming: GraphNode[]): GraphNode[] {
+  const nodes = new Map(current.map((node) => [node.id, node]));
+  incoming.forEach((node) => nodes.set(node.id, node));
+  return [...nodes.values()];
+}
+
+function mergeEdges(current: GraphEdge[], incoming: GraphEdge[]): GraphEdge[] {
+  const edges = new Map(current.map((edge) => [`${edge.source}->${edge.target}->${edge.type}`, edge]));
+  incoming.forEach((edge) => edges.set(`${edge.source}->${edge.target}->${edge.type}`, edge));
+  return [...edges.values()];
 }
 
 export function useRealtimeGraph(investigationId: string) {
-  const [nodes, setNodes] = useState<any[]>([]);
-  const [edges, setEdges] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [nodes, setNodes] = useState<GraphNode[]>([]);
+  const [edges, setEdges] = useState<GraphEdge[]>([]);
+  const [loadedInvestigationId, setLoadedInvestigationId] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const lastSequence = useRef(0);
+  const loading = loadedInvestigationId !== investigationId;
 
-  // 1. Initial Load of Graph Data
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    
-    api.getGraph(investigationId)
-      .then((data) => {
-        if (active) {
-          setNodes(data.nodes);
-          setEdges(data.edges);
-        }
+    lastSequence.current = 0;
+
+    api
+      .getGraph(investigationId)
+      .then((graph) => {
+        if (!active) return;
+        setNodes(graph.nodes);
+        setEdges(graph.edges);
+        setError(null);
       })
-      .catch((err) => console.error('[useRealtimeGraph] Failed to load graph:', err))
+      .catch((reason: unknown) => {
+        if (!active) return;
+        setNodes([]);
+        setEdges([]);
+        setError(reason instanceof Error ? reason : new Error('Graph loading failed'));
+      })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoadedInvestigationId(investigationId);
       });
 
     return () => {
@@ -38,44 +67,64 @@ export function useRealtimeGraph(investigationId: string) {
     };
   }, [investigationId]);
 
-  // 2. Real-Time Streaming Updates via WebSocket
-  const wsUrl = `${process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000'}/ws/graph/${investigationId}`;
-  
+  const handleMessage = useCallback(
+    (message: unknown) => {
+      if (isGraphHandshakeMessage(message)) return;
+      if (
+        !isGraphUpdateMessage(message) ||
+        message.investigation_id !== investigationId ||
+        message.sequence <= lastSequence.current
+      ) {
+        return;
+      }
+
+      lastSequence.current = message.sequence;
+      const payload = message.payload;
+
+      if (message.event_type === 'node_added') {
+        const node = asGraphNodeApi(payload.node);
+        if (node) setNodes((current) => mergeNodes(current, [normalizeGraphNode(node)]));
+        return;
+      }
+
+      if (message.event_type === 'edge_added' || message.event_type === 'edge_updated') {
+        const edge = asGraphEdgeApi(payload.edge);
+        if (edge) setEdges((current) => mergeEdges(current, [normalizeGraphEdge(edge)]));
+        return;
+      }
+
+      if (message.event_type === 'bulk_update') {
+        const incomingNodes = Array.isArray(payload.nodes)
+          ? payload.nodes
+              .map(asGraphNodeApi)
+              .filter((node): node is GraphNodeApi => node !== null)
+              .map(normalizeGraphNode)
+          : [];
+        const incomingEdges = Array.isArray(payload.edges)
+          ? payload.edges
+              .map(asGraphEdgeApi)
+              .filter((edge): edge is GraphEdgeApi => edge !== null)
+              .map(normalizeGraphEdge)
+          : [];
+        if (incomingNodes.length > 0) setNodes((current) => mergeNodes(current, incomingNodes));
+        if (incomingEdges.length > 0) setEdges((current) => mergeEdges(current, incomingEdges));
+      }
+    },
+    [investigationId]
+  );
+
+  const wsUrl = useMemo(() => {
+    const baseUrl = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000';
+    const token = api.getToken();
+    const query = token ? `?${new URLSearchParams({ token }).toString()}` : '';
+    return `${baseUrl}/ws/graph/${encodeURIComponent(investigationId)}${query}`;
+  }, [investigationId]);
+
   const { status: wsStatus } = useWebSocket({
     url: wsUrl,
-    enabled: !!investigationId && !api.isMockMode(),
-    onMessage: (message: any) => {
-      // Process updates (e.g. node_added, edge_added, status_changed)
-      if (message && typeof message === 'object') {
-        if (message.type === 'node_added') {
-          setNodes((prev) => {
-            if (prev.some((n) => n.id === message.node.id)) return prev;
-            return [...prev, message.node];
-          });
-        } else if (message.type === 'edge_added') {
-          setEdges((prev) => {
-            if (prev.some((e) => e.source === message.edge.source && e.target === message.edge.target)) return prev;
-            return [...prev, message.edge];
-          });
-        } else if (message.type === 'bulk_update') {
-          if (message.nodes) {
-            setNodes((prev) => {
-              const prevMap = new Map(prev.map(n => [n.id, n]));
-              message.nodes.forEach((n: any) => prevMap.set(n.id, n));
-              return Array.from(prevMap.values());
-            });
-          }
-          if (message.edges) {
-            setEdges((prev) => {
-              const existingKeys = new Set(prev.map(e => `${e.source}->${e.target}`));
-              const newEdges = message.edges.filter((e: any) => !existingKeys.has(`${e.source}->${e.target}`));
-              return [...prev, ...newEdges];
-            });
-          }
-        }
-      }
-    }
+    enabled: Boolean(investigationId) && !api.isMockMode(),
+    onMessage: handleMessage,
   });
 
-  return { nodes, edges, loading, wsStatus };
+  return { nodes, edges, loading, error, wsStatus };
 }
