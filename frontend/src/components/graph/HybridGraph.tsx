@@ -1,32 +1,52 @@
 // ==============================================================================
-// Project ARGUS-INT - Hybrid Graph Visualizer (WebGL / Canvas Engine)
-// Draws high-density nodes, customized colors, and handles interactions.
+// Project ARGUS-INT - Hybrid Graph Visualizer
 // ==============================================================================
 
 'use client';
 
-import React, { useRef, useEffect, useState, useMemo } from 'react';
-import ForceGraph2D, { ForceGraphMethods } from 'react-force-graph-2d';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import ForceGraph2D, { type ForceGraphMethods } from 'react-force-graph-2d';
 import { useAppStore } from '@/lib/store';
-import type { GraphNode, GraphEdge } from '@/lib/mock-data';
+import type { GraphEdge, GraphNode } from '@/lib/contracts';
 
 interface HybridGraphProps {
   nodes: GraphNode[];
   edges: GraphEdge[];
 }
 
+interface RenderNode {
+  id: string;
+  label: string;
+  type: GraphNode['type'];
+  val: number;
+  x?: number;
+  y?: number;
+}
+
+interface RenderLink {
+  source: string | RenderNode;
+  target: string | RenderNode;
+  type: string;
+  confidence: number;
+}
+
+type PositionedNode = RenderNode & { x: number; y: number };
+
+function isPositionedNode(value: RenderLink['source']): value is PositionedNode {
+  return typeof value === 'object' && value !== null && typeof value.x === 'number' && typeof value.y === 'number';
+}
+
 export function HybridGraph({ nodes, edges }: HybridGraphProps) {
-  const fgRef = useRef<ForceGraphMethods | undefined>(undefined);
+  const graphRef = useRef<ForceGraphMethods<RenderNode, RenderLink> | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
-  const selectNode = useAppStore((s) => s.selectedNodeId);
-  const onSelectNode = useAppStore((s) => s.selectNode);
+  const selectedNodeId = useAppStore((state) => state.selectedNodeId);
+  const selectNode = useAppStore((state) => state.selectNode);
 
-  // Auto-resize graph to container dimensions
   useEffect(() => {
     if (!containerRef.current) return;
     const resizeObserver = new ResizeObserver((entries) => {
-      for (let entry of entries) {
+      for (const entry of entries) {
         setDimensions({
           width: entry.contentRect.width,
           height: entry.contentRect.height,
@@ -37,8 +57,7 @@ export function HybridGraph({ nodes, edges }: HybridGraphProps) {
     return () => resizeObserver.disconnect();
   }, []);
 
-  // Format node colors according to design system tokens
-  const nodeColors: Record<string, string> = {
+  const nodeColors: Record<GraphNode['type'], string> = {
     email: '#00d4ff',
     username: '#00ff41',
     ip: '#ff6b00',
@@ -49,97 +68,83 @@ export function HybridGraph({ nodes, edges }: HybridGraphProps) {
     phone: '#20b2aa',
   };
 
-  // Format data for react-force-graph
-  const graphData = useMemo(() => {
-    return {
-      nodes: nodes.map((n) => ({
-        id: n.id,
-        label: n.label,
-        type: n.type,
-        val: n.type === 'person' ? 6 : 4,
-      })),
-      links: edges.map((e) => ({
-        source: e.source,
-        target: e.target,
-        type: e.type,
-        confidence: e.confidence,
-      })),
-    };
-  }, [nodes, edges]);
+  const graphData = useMemo(() => ({
+    nodes: nodes.map<RenderNode>((node) => ({
+      id: node.id,
+      label: node.label,
+      type: node.type,
+      val: node.type === 'person' ? 6 : 4,
+    })),
+    links: edges.map<RenderLink>((edge) => ({
+      source: edge.source,
+      target: edge.target,
+      type: edge.type,
+      confidence: edge.confidence,
+    })),
+  }), [edges, nodes]);
 
-  // Adjust rendering detail depending on density
   const isHighDensity = graphData.nodes.length > 500;
 
-  // Custom node rendering for premium look and high-density performance
-  const drawNode = (node: any, ctx: CanvasRenderingContext2D, globalScale: number) => {
+  const drawNode = (node: RenderNode, context: CanvasRenderingContext2D, globalScale: number) => {
+    if (typeof node.x !== 'number' || typeof node.y !== 'number') return;
     const label = node.label || node.id;
-    const fontSize = 11 / globalScale;
-    const r = node.val || 4;
-    const color = nodeColors[node.type] || '#fff';
-    const isSelected = node.id === selectNode;
+    const radius = node.val;
+    const isSelected = node.id === selectedNodeId;
 
-    // Node body
-    ctx.beginPath();
-    ctx.arc(node.x, node.y, r, 0, 2 * Math.PI, false);
-    ctx.fillStyle = color;
-    ctx.fill();
+    context.beginPath();
+    context.arc(node.x, node.y, radius, 0, 2 * Math.PI, false);
+    context.fillStyle = nodeColors[node.type];
+    context.fill();
 
-    // Selected highlight / Glow ring
     if (isSelected) {
-      ctx.beginPath();
-      ctx.arc(node.x, node.y, r + 4, 0, 2 * Math.PI, false);
-      ctx.strokeStyle = '#00ff41';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      context.beginPath();
+      context.arc(node.x, node.y, radius + 4, 0, 2 * Math.PI, false);
+      context.strokeStyle = '#00ff41';
+      context.lineWidth = 1.5;
+      context.stroke();
     }
 
-    // Render labels only when zoomed in or graph is not too dense to maintain FPS
     if (globalScale > 1.2 && !isHighDensity) {
-      ctx.font = `${fontSize}px var(--font-mono)`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.fillText(label, node.x, node.y + r + 2);
+      context.font = `${11 / globalScale}px var(--font-mono)`;
+      context.textAlign = 'center';
+      context.textBaseline = 'top';
+      context.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      context.fillText(label, node.x, node.y + radius + 2);
     }
   };
 
-  // Custom edge/link drawing
-  const drawLink = (link: any, ctx: CanvasRenderingContext2D) => {
-    const start = link.source;
-    const end = link.target;
-    if (typeof start !== 'object' || typeof end !== 'object') return;
+  const drawLink = (link: RenderLink, context: CanvasRenderingContext2D) => {
+    const source = link.source;
+    const target = link.target;
+    if (!isPositionedNode(source) || !isPositionedNode(target)) return;
+    const confidence = Math.min(1, Math.max(0, link.confidence));
 
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(end.x, end.y);
-    
-    // Line color based on confidence score
-    ctx.strokeStyle = `rgba(42, 42, 56, ${link.confidence || 0.5})`;
-    ctx.lineWidth = (link.confidence || 0.5) * 2;
-    ctx.stroke();
+    context.beginPath();
+    context.moveTo(source.x, source.y);
+    context.lineTo(target.x, target.y);
+    context.strokeStyle = `rgba(42, 42, 56, ${confidence || 0.5})`;
+    context.lineWidth = (confidence || 0.5) * 2;
+    context.stroke();
   };
 
   return (
     <div ref={containerRef} className="graph-container">
-      <ForceGraph2D
-        ref={fgRef}
+      <ForceGraph2D<RenderNode, RenderLink>
+        ref={graphRef}
         width={dimensions.width}
         height={dimensions.height}
         graphData={graphData}
         nodeCanvasObject={drawNode}
         linkCanvasObject={drawLink}
-        nodePointerAreaPaint={(node: any, color, ctx) => {
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, (node.val || 4) + 2, 0, 2 * Math.PI);
-          ctx.fillStyle = color;
-          ctx.fill();
+        nodePointerAreaPaint={(node, color, context) => {
+          if (typeof node.x !== 'number' || typeof node.y !== 'number') return;
+          context.beginPath();
+          context.arc(node.x, node.y, node.val + 2, 0, 2 * Math.PI);
+          context.fillStyle = color;
+          context.fill();
         }}
-        onNodeClick={(node: any) => {
-          onSelectNode(node.id);
-        }}
-        onBackgroundClick={() => {
-          onSelectNode(null);
-        }}
+        onNodeClick={(node) => selectNode(String(node.id))}
+        onBackgroundClick={() => selectNode(null)}
         cooldownTicks={100}
         d3AlphaDecay={0.03}
         d3VelocityDecay={0.08}
@@ -147,4 +152,5 @@ export function HybridGraph({ nodes, edges }: HybridGraphProps) {
     </div>
   );
 }
+
 export default HybridGraph;

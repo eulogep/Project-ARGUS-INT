@@ -4,7 +4,7 @@
 
 'use client';
 
-import React, { use, useEffect, useState } from 'react';
+import { use } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useAppStore } from '@/lib/store';
@@ -23,7 +23,10 @@ export default function InvestigationDetailPage({ params }: { params: Promise<Pa
   const { investigations } = useAppStore();
   const { nodes: localNodes, edges: localEdges, loading } = useRealtimeGraph(resolvedParams.id);
 
-  const inv = investigations.find((i) => i.id === resolvedParams.id);
+  const inv = investigations.find((investigation) => investigation.id === resolvedParams.id);
+  const collectionComplete = inv ? ['CORRELATING', 'COMPLETED', 'DONE'].includes(inv.status) : false;
+  const correlationActive = inv ? inv.status === 'CORRELATING' : false;
+  const investigationComplete = inv ? ['COMPLETED', 'DONE'].includes(inv.status) : false;
 
   if (!inv) {
     return (
@@ -47,8 +50,8 @@ export default function InvestigationDetailPage({ params }: { params: Promise<Pa
             <h2 className="mono" style={{ fontSize: '18px', fontWeight: 700, color: 'var(--accent-primary)' }}>{inv.target}</h2>
           </div>
           <span className={`badge ${
-            inv.status === 'DONE' ? 'badge-success' :
-            inv.status === 'RUNNING' ? 'badge-info badge-pulse' :
+            inv.status === 'DONE' || inv.status === 'COMPLETED' ? 'badge-success' :
+            inv.status === 'RUNNING' || inv.status === 'COLLECTING' || inv.status === 'CORRELATING' ? 'badge-info badge-pulse' :
             inv.status === 'PENDING' ? 'badge-warning' : 'badge-danger'
           }`}>
             <span className="badge-dot" /> {inv.status}
@@ -59,20 +62,20 @@ export default function InvestigationDetailPage({ params }: { params: Promise<Pa
       <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 'var(--space-md)', minHeight: 0 }}>
         {/* Sidebar execution timeline */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-          <h3 className="card-title">Chronologie d'Exécution</h3>
+          <h3 className="card-title">Chronologie d&apos;Exécution</h3>
           
           <div className="timeline">
             <div className="timeline-item">
               <div className="timeline-dot completed" />
               <div className="timeline-content">
                 <h4>Normalisation & Typage</h4>
-                <p>Cible détectée et préparée pour l'analyse.</p>
+                <p>Cible détectée et préparée pour l&apos;analyse.</p>
                 <span className="timeline-time">14:32:00 UTC</span>
               </div>
             </div>
 
             <div className="timeline-item">
-              <div className={`timeline-dot ${inv.status !== 'PENDING' ? 'completed' : 'active'}`} />
+              <div className={`timeline-dot ${collectionComplete ? 'completed' : inv.status === 'COLLECTING' || inv.status === 'RUNNING' ? 'active' : ''}`} />
               <div className="timeline-content">
                 <h4>Collecte des sources (Sherlock/Breach)</h4>
                 <p>Interrogation des leaks et identités.</p>
@@ -81,7 +84,7 @@ export default function InvestigationDetailPage({ params }: { params: Promise<Pa
             </div>
 
             <div className="timeline-item">
-              <div className={`timeline-dot ${inv.status === 'DONE' ? 'completed' : inv.status === 'RUNNING' ? 'active' : ''}`} />
+              <div className={`timeline-dot ${investigationComplete ? 'completed' : correlationActive ? 'active' : ''}`} />
               <div className="timeline-content">
                 <h4>Corrélation de graphe</h4>
                 <p>Génération topologique dans Neo4j.</p>
@@ -90,11 +93,11 @@ export default function InvestigationDetailPage({ params }: { params: Promise<Pa
             </div>
 
             <div className="timeline-item">
-              <div className={`timeline-dot ${inv.status === 'DONE' ? 'completed' : ''}`} />
+              <div className={`timeline-dot ${investigationComplete ? 'completed' : ''}`} />
               <div className="timeline-content">
                 <h4>Archivage & Preuve IPFS</h4>
                 <p>Hashage et finalisation du rapport.</p>
-                {inv.status === 'DONE' && <span className="timeline-time">14:38:22 UTC</span>}
+                {investigationComplete && <span className="timeline-time">14:38:22 UTC</span>}
               </div>
             </div>
           </div>

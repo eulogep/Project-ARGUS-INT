@@ -1,56 +1,45 @@
 // ==============================================================================
 // Project ARGUS-INT - Temporal Slider Component (4D Graph Travel)
-// Lets the operator restrict the visible graph to a dynamic time-frame
 // ==============================================================================
 
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useAppStore } from '@/lib/store';
 
 export function TemporalSlider() {
-  const nodes = useAppStore((s) => s.nodes);
-  const graphFilter = useAppStore((s) => s.graphFilter);
-  const setGraphFilter = useAppStore((s) => s.setGraphFilter);
+  const nodes = useAppStore((state) => state.nodes);
+  const graphFilter = useAppStore((state) => state.graphFilter);
+  const setGraphFilter = useAppStore((state) => state.setGraphFilter);
+  const [fallbackMax] = useState(() => Date.now());
 
-  // Compute absolute time boundaries of the active graph
   const timeBoundaries = useMemo(() => {
     const timestamps = nodes
-      .map((n) => (n.first_seen ? new Date(n.first_seen).getTime() : null))
-      .filter((t): t is number => t !== null);
+      .map((node) => (node.first_seen ? new Date(node.first_seen).getTime() : null))
+      .filter((timestamp): timestamp is number => timestamp !== null);
 
     if (timestamps.length === 0) {
-      const now = Date.now();
-      return { min: now - 3600000 * 24, max: now }; // default 24h range
+      return { min: fallbackMax - 86_400_000, max: fallbackMax };
     }
 
     return {
       min: Math.min(...timestamps),
       max: Math.max(...timestamps),
     };
-  }, [nodes]);
+  }, [fallbackMax, nodes]);
 
-  const [sliderVal, setSliderVal] = useState<number>(timeBoundaries.max);
+  const sliderValue = Math.min(
+    timeBoundaries.max,
+    Math.max(timeBoundaries.min, graphFilter.timeRange?.[1] ?? timeBoundaries.max)
+  );
 
-  // Reset local state if boundaries shift
-  useEffect(() => {
-    setSliderVal(timeBoundaries.max);
-    setGraphFilter({ timeRange: null });
-  }, [timeBoundaries, setGraphFilter]);
-
-  const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = Number(e.target.value);
-    setSliderVal(val);
-
-    // Filter nodes from boundary min up to slider selected timestamp
+  const handleSliderChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setGraphFilter({
-      timeRange: [timeBoundaries.min, val],
+      timeRange: [timeBoundaries.min, Number(event.target.value)],
     });
   };
 
-  const formatDate = (ts: number) => {
-    return new Date(ts).toISOString().replace('T', ' ').substr(0, 19) + ' Z';
-  };
+  const formatDate = (timestamp: number) => `${new Date(timestamp).toISOString().replace('T', ' ').slice(0, 19)} Z`;
 
   return (
     <div className="temporal-slider animate-in">
@@ -65,14 +54,13 @@ export function TemporalSlider() {
         type="range"
         min={timeBoundaries.min}
         max={timeBoundaries.max}
-        value={sliderVal}
+        value={sliderValue}
         onChange={handleSliderChange}
       />
 
-      <div className="temporal-label">
-        {formatDate(sliderVal)}
-      </div>
+      <div className="temporal-label">{formatDate(sliderValue)}</div>
     </div>
   );
 }
+
 export default TemporalSlider;

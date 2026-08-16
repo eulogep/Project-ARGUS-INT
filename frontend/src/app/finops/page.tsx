@@ -18,7 +18,7 @@ export default function FinOpsPage() {
       <div>
         <h2 style={{ fontSize: '20px', fontWeight: 700 }}>FinOps & Financement</h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: '13px' }}>
-          Suivi des coûts d'infrastructure clandestine via les réseaux décentralisés (Monero & Lightning Network).
+          Suivi des coûts d&apos;infrastructure clandestine via les réseaux décentralisés (Monero & Lightning Network).
         </p>
       </div>
 

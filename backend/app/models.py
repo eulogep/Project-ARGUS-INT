@@ -50,6 +50,9 @@ class InvestigationResponse(BaseModel):
     message: Optional[str] = None
     result_count: int = 0
     created_at: Optional[datetime] = None
+    target: Optional[str] = None
+    target_type: Optional[str] = None
+    depth: Optional[int] = None
 
 class WorkerMetric(BaseModel):
     name: str
