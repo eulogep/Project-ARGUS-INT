@@ -36,19 +36,33 @@ logger = logging.getLogger(__name__)
 # Global asyncpg connection pool
 _pool = None
 
+
+def _database_connection_kwargs() -> dict:
+    """Return asyncpg connection arguments without logging credential values."""
+    if settings.DATABASE_URL:
+        dsn = settings.DATABASE_URL
+        if dsn.startswith("postgresql+asyncpg://"):
+            dsn = "postgresql://" + dsn[len("postgresql+asyncpg://"):]
+        return {"dsn": dsn}
+
+    return {
+        "host": settings.POSTGRES_HOST,
+        "port": settings.POSTGRES_PORT,
+        "database": settings.POSTGRES_DB,
+        "user": settings.POSTGRES_USER,
+        "password": settings.POSTGRES_PASSWORD,
+    }
+
+
 async def init_db():
     """Initializes connection pool and creates PostgreSQL database schema if missing."""
     global _pool
     if not _pool:
         try:
             _pool = await asyncpg.create_pool(
-                host=settings.POSTGRES_HOST,
-                port=settings.POSTGRES_PORT,
-                database=settings.POSTGRES_DB,
-                user=settings.POSTGRES_USER,
-                password=settings.POSTGRES_PASSWORD,
+                **_database_connection_kwargs(),
                 min_size=5,
-                max_size=30
+                max_size=30,
             )
             logger.info("[Database] Connection pool created successfully.")
             
